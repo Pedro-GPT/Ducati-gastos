@@ -384,12 +384,13 @@
   const ESTADO_TXT = {nada: 'Sin datos', ok: 'Al día', pronto: 'Pronto', toca: 'Toca ya'};
   function calcPlan(it) {
     const hoy = new Date();
-    let pct = null; const prox = [], falta = [];
+    let pct = null, lider = null; const prox = [], falta = [];
     if (numOrNull(it.cada_km) && it.ultimo_km != null && it.ultimo_km !== '' && isFinite(Number(it.ultimo_km))) {
       const ult = Number(it.ultimo_km), cada = Number(it.cada_km), p = ult + cada, f = p - KM_ACTUAL;
       prox.push(fmt.km(p));
       falta.push(f >= 0 ? `faltan ${fmt.km(f)}` : `pasado por ${fmt.km(-f)}`);
       pct = Math.max(pct ?? 0, (KM_ACTUAL - ult) / cada);
+      const rk = (KM_ACTUAL - ult) / cada; if (!lider || rk > lider.r) lider = {r: rk, que: 'km', falta: falta[falta.length - 1]};
     }
     if (numOrNull(it.cada_meses) && validDate(it.ultimo_fecha)) {
       const d0 = new Date(it.ultimo_fecha + 'T12:00:00'), d1 = new Date(d0);
@@ -398,9 +399,14 @@
       prox.push(fdate(isoDate(d1)));
       falta.push(dd >= 0 ? `faltan ${nf(0).format(dd)} días` : `pasado por ${nf(0).format(-dd)} días`);
       pct = Math.max(pct ?? 0, (hoy - d0) / (d1 - d0));
+      const rt = (hoy - d0) / (d1 - d0); if (!lider || rt > lider.r) lider = {r: rt, que: 'fecha', falta: falta[falta.length - 1]};
     }
     const estado = pct == null ? 'nada' : pct >= 1 ? 'toca' : pct >= 0.85 ? 'pronto' : 'ok';
-    return {pct, prox, falta, estado};
+    return {pct, prox, falta, estado, lider};
+  }
+  function textoProx(c) {
+    if (c.prox.length < 2) return `Próximo: ${c.prox[0]} (${c.falta[0]})`;
+    return `Próximo: ${c.prox.join(' o ')}, lo que llegue antes. Ahora va por delante ${c.lider.que === 'km' ? 'el kilometraje' : 'la fecha'}: ${c.lider.falta}.`;
   }
   function textoUltimo(it) {
     const u = [], c = [];
@@ -415,7 +421,7 @@
     $('plan-lista').innerHTML = lista.map(it => {
       const c = calcPlan(it);
       const ancho = c.pct == null ? 0 : Math.min(100, Math.max(0, c.pct * 100));
-      const prox = c.prox.length ? `Próximo: ${c.prox.join(' o ')} (${c.falta.join(' / ')})` : 'Sin datos del último cambio o del intervalo.';
+      const prox = c.prox.length ? textoProx(c) : 'Sin datos del último cambio o del intervalo.';
       return `<div class="mi">
         <div class="mi-top"><strong class="mi-n">${escHtml(it.nombre || 'Sin nombre')}</strong><span class="pill p-${c.estado}">${ESTADO_TXT[c.estado]}</span></div>
         <div class="track" aria-hidden="true"><span class="fill f-${c.estado}" style="width:${ancho.toFixed(0)}%"></span></div>
