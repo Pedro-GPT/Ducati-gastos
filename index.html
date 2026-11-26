@@ -103,6 +103,23 @@
   .empty { margin: 4px 0 0; padding: 12px; text-align: center; color: var(--muted); }
   .foot { margin: 0; font-size: 0.85rem; color: var(--muted); }
   .foot b { color: var(--warn); font-weight: 600; }
+  :root { --mant: #2f6f8f; --ok: #2e7d4f; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --mant: #7fb6d4; --ok: #6cc28d; } }
+  :root[data-theme="dark"] { --mant: #7fb6d4; --ok: #6cc28d; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.85rem; color: var(--muted); }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .bar-lbl { fill: var(--fg); font-family: var(--font-body); font-size: 12px; font-weight: 600; }
+  .plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .mi { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; }
+  .mi-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .mi-n { font-size: 1.05rem; }
+  .mi-info { margin: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+  .mi-sub { margin: 0; font-size: 0.82rem; color: var(--muted); }
+  .pill { font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid currentColor; }
+  .p-ok { color: var(--ok); } .p-pronto { color: var(--warn); } .p-toca { color: var(--accent); } .p-nada { color: var(--muted); }
+  .track { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 4px; }
+  .f-ok { background: var(--ok); } .f-pronto { background: var(--warn); } .f-toca { background: var(--accent); }
 </style>
 
 <div class="wrap">
@@ -123,6 +140,9 @@
     <div class="kpi"><div class="lbl">Precio medio</div><div class="val" id="v-m">—</div><div class="note">€ / litro</div></div>
     <div class="kpi"><div class="lbl">Próximo tramo</div><div class="val" id="v-c">—</div><div class="note" id="v-cn">—</div></div>
     <div class="kpi"><div class="lbl">Combustible</div><div class="val" id="v-f">—</div><div class="note">Repostajes</div></div>
+    <div class="kpi"><div class="lbl">Coste por km</div><div class="val" id="v-ckm">—</div><div class="note" id="v-ckmn">—</div></div>
+    <div class="kpi"><div class="lbl">Neumáticos</div><div class="val" id="v-neu">—</div><div class="note" id="v-neun">—</div></div>
+    <div class="kpi"><div class="lbl">Proyección a jul 2027</div><div class="val" id="v-proy">—</div><div class="note">Estimación con el ritmo actual de combustible + mantenimiento hecho</div></div>
     <div class="kpi total"><div class="lbl">Gasto total</div><div class="val" id="v-t">—</div><div class="note">Combustible + mantenimiento</div></div>
   </div>
 
@@ -133,12 +153,19 @@
   </section>
 
   <section>
+    <h2>Gasto por mes</h2>
+    <p class="desc">Combustible y mantenimiento de cada mes, de septiembre 2026 a julio 2027.</p>
+    <div class="legend"><span><i style="background:var(--accent)"></i>Combustible</span><span><i style="background:var(--mant)"></i>Mantenimiento</span></div>
+    <div class="panel scroll"><div class="chart"><svg id="chart-mes" role="img" aria-label="Gasto por mes"></svg></div></div>
+  </section>
+
+  <section>
     <h2>Consumo por tramos de 2.000 km</h2>
-    <p class="desc">Un tramo se cierra en el primer repostaje que supera los 2.000 km (pueden ser 2.000 y pico). Consumo = litros del tramo ÷ km × 100.</p>
+    <p class="desc">Un tramo se cierra en el primer repostaje que supera los 2.000 km (pueden ser 2.000 y pico). Consumo = litros del tramo ÷ km × 100. Coste por km = gasto en combustible del tramo ÷ km.</p>
     <div class="panel">
       <div class="scroll">
         <table id="tabla-tramos">
-          <thead><tr><th class="l">Tramo</th><th class="l">Cierre</th><th>Km</th><th>Litros</th><th>L/100 km</th></tr></thead>
+          <thead><tr><th class="l">Tramo</th><th class="l">Cierre</th><th>Km</th><th>Litros</th><th>L/100 km</th><th>Coste comb.</th><th>€/km</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -170,6 +197,15 @@
       </div>
     </div>
   </section>
+
+  <section>
+    <h2>Próximos mantenimientos</h2>
+    <p class="desc">Cada elemento avisa por kilómetros, por fecha o por lo que llegue antes. Datos actualizados a 26/11/2026.</p>
+    <div class="panel">
+      <div id="plan-lista" class="plan"></div>
+      <p class="empty" id="plan-estado" hidden></p>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -178,6 +214,7 @@
   const fdate = (s) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
   const $ = (id) => document.getElementById(id);
   const TRAMO_KM = 2000;
+  const FIN_PERIODO = '2027-07-31';
 
   // Datos registrados (hoja gastos-ducati-scrambler-1100). fiable: false = consumo no usable.
   const data = {
@@ -192,7 +229,8 @@
     ],
     mantenimiento: [
       {fecha: '2026-09-25', km: 43400, concepto: 'Neumáticos Michelin Road 6', importe: 390.00}
-    ]
+    ],
+    neumaticos: {fecha: '2026-09-25', km: 43400, modelo: 'Michelin Road 6'}
   };
 
   function procesarDatos(raw) {
@@ -206,13 +244,13 @@
       return {n: x.n, fecha: x.fecha, km_totales: x.km_totales, km_parciales: parc, litros: x.litros, litros_acum: +lAc.toFixed(2), eur_l: x.eur_l, importe: x.importe, importe_acum: +eAc.toFixed(2), media_eur_l: +(eAc / lAc).toFixed(3), consumo: consumo, fiable: x.fiable};
     });
     const tramos = [];
-    let ini = acum[0], litros = 0;
+    let ini = acum[0], litros = 0, imp = 0;
     acum.slice(1).forEach(x => {
-      litros += x.litros;
+      litros += x.litros; imp += x.importe;
       const km = x.km_totales - ini.km_totales;
       if (km >= TRAMO_KM) {
-        tramos.push({tramo: tramos.length + 1, fecha: x.fecha, km_cierre: x.km_totales, km, litros: +litros.toFixed(2), consumo_l100: +(litros / km * 100).toFixed(2)});
-        ini = x; litros = 0;
+        tramos.push({tramo: tramos.length + 1, fecha: x.fecha, km_cierre: x.km_totales, km, litros: +litros.toFixed(2), consumo_l100: +(litros / km * 100).toFixed(2), importe: +imp.toFixed(2), eur_km: imp / km});
+        ini = x; litros = 0; imp = 0;
       }
     });
     const u = acum[acum.length - 1];
@@ -245,6 +283,17 @@
     $('v-cn').textContent = 'Faltan ' + fmt.km(resumen.faltan_km);
     $('v-f').textContent = fmt.eur(resumen.combustible);
     $('v-t').textContent = fmt.eur(resumen.total);
+    const tU = tramos[tramos.length - 1];
+    $('v-ckm').textContent = tU ? nf(3).format(tU.eur_km) + ' €' : 'Pendiente';
+    $('v-ckmn').textContent = tU ? `Combustible, tramo ${tU.tramo}` : 'Al cerrar el primer tramo de 2.000 km';
+    const neu = data.neumaticos;
+    $('v-neu').textContent = fmt.km(resumen.km_actual - neu.km);
+    $('v-neun').textContent = `Desde ${fdate(neu.fecha)} (${neu.modelo})`;
+    const DIA_MS = 86400000;
+    const f0 = new Date(acum[0].fecha + 'T12:00:00'), fFin = new Date(FIN_PERIODO + 'T12:00:00');
+    const diasHechos = Math.max(1, (Math.min(Date.now(), fFin.getTime()) - f0.getTime()) / DIA_MS);
+    const proy = resumen.combustible / diasHechos * ((fFin - f0) / DIA_MS) + resumen.mantenimiento;
+    $('v-proy').textContent = nf(0).format(proy) + ' €';
 
     // Gráfica: precio por litro sobre eje de tiempo sept 2026 - jul 2027
     const parse = d3.timeParse('%Y-%m-%d');
@@ -277,6 +326,24 @@
       .attr('x', (r, i) => x(r.d) + lblPos(r, i).dx).attr('y', (r, i) => y(r.eur_l) + lblPos(r, i).dy)
       .attr('text-anchor', (r, i) => lblPos(r, i).a).text(r => fmt.el(r.eur_l));
 
+    // Gasto por mes
+    const porMes = d3.timeMonths(parse('2026-09-01'), parse('2027-08-01')).map(d => ({d, k: d3.timeFormat('%Y-%m')(d), comb: 0, mant: 0}));
+    const iMes = Object.fromEntries(porMes.map((r, i) => [r.k, i]));
+    data.repostajes.forEach(r => { const i = iMes[r.fecha.slice(0, 7)]; if (i != null) porMes[i].comb += r.importe; });
+    data.mantenimiento.forEach(r => { const i = iMes[r.fecha.slice(0, 7)]; if (i != null) porMes[i].mant += Number(r.importe); });
+    const sm = d3.select('#chart-mes');
+    sm.selectAll('*').remove();
+    const W2 = 800, H2 = 300, m2 = {t: 28, r: 16, b: 40, l: 56};
+    sm.attr('viewBox', `0 0 ${W2} ${H2}`);
+    const xb = d3.scaleBand(porMes.map(r => r.k), [m2.l, W2 - m2.r]).padding(0.28);
+    const yb = d3.scaleLinear([0, (d3.max(porMes, r => r.comb + r.mant) || 1) * 1.12], [H2 - m2.b, m2.t]).nice(4);
+    sm.append('g').selectAll('line').data(yb.ticks(4)).join('line').attr('class', 'grid-line').attr('x1', m2.l).attr('x2', W2 - m2.r).attr('y1', d => yb(d)).attr('y2', d => yb(d));
+    sm.append('g').attr('class', 'ax').attr('transform', `translate(${m2.l},0)`).call(d3.axisLeft(yb).ticks(4).tickSize(0).tickFormat(v => nf(0).format(v) + ' €')).select('.domain').remove();
+    sm.append('g').attr('class', 'ax').attr('transform', `translate(0,${H2 - m2.b})`).call(d3.axisBottom(xb).tickSize(0).tickPadding(8).tickFormat(k => { const r = porMes[iMes[k]]; const b = mes.format(r.d).replace('.', ''); const mm = r.d.getMonth(); return (mm === 8 || mm === 0) ? `${b} ${String(r.d.getFullYear()).slice(2)}` : b; })).select('.domain').remove();
+    sm.append('g').selectAll('rect').data(porMes.filter(r => r.comb > 0)).join('rect').attr('x', r => xb(r.k)).attr('width', xb.bandwidth()).attr('y', r => yb(r.comb)).attr('height', r => yb(0) - yb(r.comb)).style('fill', 'var(--accent)').append('title').text(r => `Combustible: ${fmt.eur(r.comb)}`);
+    sm.append('g').selectAll('rect').data(porMes.filter(r => r.mant > 0)).join('rect').attr('x', r => xb(r.k)).attr('width', xb.bandwidth()).attr('y', r => yb(r.comb + r.mant)).attr('height', r => yb(r.comb) - yb(r.comb + r.mant)).style('fill', 'var(--mant)').append('title').text(r => `Mantenimiento: ${fmt.eur(r.mant)}`);
+    sm.append('g').selectAll('text').data(porMes.filter(r => r.comb + r.mant > 0)).join('text').attr('class', 'bar-lbl').attr('x', r => xb(r.k) + xb.bandwidth() / 2).attr('y', r => yb(r.comb + r.mant) - 6).attr('text-anchor', 'middle').text(r => nf(0).format(r.comb + r.mant) + ' €');
+
     ['tabla-tramos', 'tabla-rep', 'tabla-mant'].forEach(id => $(id).querySelector('tbody').innerHTML = '');
 
     // Tramos
@@ -285,7 +352,7 @@
     vacio.textContent = `Primer tramo pendiente: se calculará al pasar de ${nf(0).format(resumen.proximo_cierre)} km.`;
     tramos.forEach(r => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td class="l">${r.tramo}</td><td class="l">${fdate(r.fecha)}</td><td>${nf(0).format(r.km)}</td><td>${nf(2).format(r.litros)}</td><td>${nf(2).format(r.consumo_l100)}</td>`;
+      tr.innerHTML = `<td class="l">${r.tramo}</td><td class="l">${fdate(r.fecha)}</td><td>${nf(0).format(r.km)}</td><td>${nf(2).format(r.litros)}</td><td>${nf(2).format(r.consumo_l100)}</td><td>${fmt.eur(r.importe)}</td><td>${nf(3).format(r.eur_km)}</td>`;
       $('tabla-tramos').querySelector('tbody').appendChild(tr);
     });
 
@@ -305,6 +372,60 @@
   }
 
   render();
+
+  // Próximos mantenimientos: copia de solo lectura de lo guardado en el panel de Claude.
+  const PLAN_SNAPSHOT = [{"nombre": "Aceite del motor", "ultimo_km": null, "ultimo_fecha": null, "cada_km": null, "cada_meses": null, "nota": null, "orden": 1}, {"nombre": "Líquido de frenos", "ultimo_km": null, "ultimo_fecha": null, "cada_km": null, "cada_meses": null, "nota": "Próximo cambio: Motul RBF 660", "orden": 2}, {"nombre": "Correas de distribución", "ultimo_km": null, "ultimo_fecha": null, "cada_km": null, "cada_meses": null, "nota": null, "orden": 3}];
+  const DIA = 86400000;
+  const KM_ACTUAL = data.repostajes[data.repostajes.length - 1].km_totales;
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const numOrNull = (v) => { if (v === '' || v == null) return null; const n = Number(v); return isFinite(n) && n > 0 ? n : null; };
+  const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const ESTADO_TXT = {nada: 'Sin datos', ok: 'Al día', pronto: 'Pronto', toca: 'Toca ya'};
+  function calcPlan(it) {
+    const hoy = new Date();
+    let pct = null; const prox = [], falta = [];
+    if (numOrNull(it.cada_km) && it.ultimo_km != null && it.ultimo_km !== '' && isFinite(Number(it.ultimo_km))) {
+      const ult = Number(it.ultimo_km), cada = Number(it.cada_km), p = ult + cada, f = p - KM_ACTUAL;
+      prox.push(fmt.km(p));
+      falta.push(f >= 0 ? `faltan ${fmt.km(f)}` : `pasado por ${fmt.km(-f)}`);
+      pct = Math.max(pct ?? 0, (KM_ACTUAL - ult) / cada);
+    }
+    if (numOrNull(it.cada_meses) && validDate(it.ultimo_fecha)) {
+      const d0 = new Date(it.ultimo_fecha + 'T12:00:00'), d1 = new Date(d0);
+      d1.setMonth(d1.getMonth() + Number(it.cada_meses));
+      const dd = Math.round((d1 - hoy) / DIA);
+      prox.push(fdate(isoDate(d1)));
+      falta.push(dd >= 0 ? `faltan ${nf(0).format(dd)} días` : `pasado por ${nf(0).format(-dd)} días`);
+      pct = Math.max(pct ?? 0, (hoy - d0) / (d1 - d0));
+    }
+    const estado = pct == null ? 'nada' : pct >= 1 ? 'toca' : pct >= 0.85 ? 'pronto' : 'ok';
+    return {pct, prox, falta, estado};
+  }
+  function textoUltimo(it) {
+    const u = [], c = [];
+    if (it.ultimo_km != null && it.ultimo_km !== '') u.push(fmt.km(Number(it.ultimo_km)));
+    if (validDate(it.ultimo_fecha)) u.push(fdate(it.ultimo_fecha));
+    if (numOrNull(it.cada_km)) c.push(fmt.km(Number(it.cada_km)));
+    if (numOrNull(it.cada_meses)) c.push(`${nf(0).format(Number(it.cada_meses))} meses`);
+    return `Último cambio: ${u.length ? u.join(' · ') : 'sin poner'}. Cada: ${c.length ? c.join(' o ') : 'sin poner'}.`;
+  }
+  {
+    const lista = [...PLAN_SNAPSHOT].sort((a, b) => (Number(a.orden) || 99) - (Number(b.orden) || 99) || String(a.nombre).localeCompare(String(b.nombre), 'es'));
+    $('plan-lista').innerHTML = lista.map(it => {
+      const c = calcPlan(it);
+      const ancho = c.pct == null ? 0 : Math.min(100, Math.max(0, c.pct * 100));
+      const prox = c.prox.length ? `Próximo: ${c.prox.join(' o ')} (${c.falta.join(' / ')})` : 'Sin datos del último cambio o del intervalo.';
+      return `<div class="mi">
+        <div class="mi-top"><strong class="mi-n">${escHtml(it.nombre || 'Sin nombre')}</strong><span class="pill p-${c.estado}">${ESTADO_TXT[c.estado]}</span></div>
+        <div class="track" aria-hidden="true"><span class="fill f-${c.estado}" style="width:${ancho.toFixed(0)}%"></span></div>
+        <p class="mi-info">${escHtml(prox)}</p>
+        <p class="mi-sub">${escHtml(textoUltimo(it))}</p>
+        ${it.nota ? `<p class="mi-sub">${escHtml(it.nota)}</p>` : ''}
+      </div>`;
+    }).join('');
+    if (!lista.length) { $('plan-estado').textContent = 'Sin mantenimientos guardados.'; $('plan-estado').hidden = false; }
+  }
 </script>
 
 </html>
